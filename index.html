@@ -15,7 +15,7 @@
 <div class="row"><button id="chooseFolder" class="secondary" type="button">Choose save folder</button><span id="folderLabel" class="small">Browser default download folder</span></div>
 <div class="status" id="status" aria-live="polite">No PDFs selected.</div>
 </section>
-<section class="panel"><h2 style="font-size:20px;margin:0">Detected lot numbers</h2><p>Check the detected lot number below. You can correct it if the PDF contains more than one lot reference.</p>
+<section class="panel"><h2 style="font-size:20px;margin:0">Detected lot numbers</h2><p>Review the detected lot numbers. No typing or editing is required.</p>
 <div id="results" class="results"><p>Uploaded PDFs will appear here.</p></div>
 <div class="row"><button id="saveAll" disabled type="button">Save renamed PDFs</button><button id="clear" class="secondary" type="button">Clear</button></div>
 </section>
@@ -44,7 +44,22 @@ function detectLot(text){
 }
 async function readPdf(file){const bytes=await file.arrayBuffer(),pdf=await pdfjsLib.getDocument({data:new Uint8Array(bytes)}).promise;let text="";for(let p=1;p<=pdf.numPages;p++){const page=await pdf.getPage(p),c=await page.getTextContent();text+=" "+c.items.map(x=>x.str).join(" ")}return {bytes,text}}
 async function processFiles(){items=[];$("results").innerHTML="";$("saveAll").disabled=true;for(let i=0;i<files.length;i++){const f=files[i];$("status").textContent=`Scanning ${i+1} of ${files.length}: ${f.name}`;try{const {bytes,text}=await readPdf(f),lot=clean(detectLot(text));items.push({file:f,bytes,lot,problem:lot?"":"No clearly labelled lot number found"});}catch(e){items.push({file:f,bytes:null,lot:"",problem:"Could not read PDF: "+e.message})}}render();const found=items.filter(x=>x.lot).length;$("status").textContent=`Scan complete: found a lot number in ${found} of ${items.length} PDF(s).`;}
-function render(){$("results").innerHTML="";items.forEach((x,i)=>{const card=document.createElement("div");card.className="item";const left=document.createElement("div"),fn=document.createElement("div");fn.className="filename";fn.textContent=x.file.name;const sub=document.createElement("div");sub.className="sub";sub.textContent=x.problem||"Detected automatically — filename will be "+x.lot+".pdf";left.append(fn,sub);const right=document.createElement("div"),pill=document.createElement("span");pill.className="pill"+(x.lot?"":" bad");pill.textContent=x.lot?"Lot number detected":"Review needed";const edit=document.createElement("input");edit.className="lot";edit.value=x.lot;edit.placeholder="Enter lot number";edit.setAttribute("aria-label","Lot number for "+x.file.name);edit.disabled=!x.bytes;edit.oninput=()=>{x.lot=clean(edit.value);pill.textContent=x.lot?"Lot number detected":"Review needed";pill.className="pill"+(x.lot?"":" bad");sub.textContent=x.lot?"Filename will be "+x.lot+".pdf":x.problem||"Enter a lot number to save";$("saveAll").disabled=!items.some(z=>z.bytes&&z.lot)};right.append(pill,edit);card.append(left,right);$("results").append(card)});$("saveAll").disabled=!items.some(x=>x.bytes&&x.lot)}
+function render(){
+ $("results").innerHTML="";
+ items.forEach((x)=>{
+  const card=document.createElement("div");card.className="item";
+  const left=document.createElement("div"),fn=document.createElement("div"),sub=document.createElement("div");
+  fn.className="filename";fn.textContent=x.file.name;
+  sub.className="sub";sub.textContent=x.problem||"Detected automatically. Ready to save as "+x.lot+".pdf";
+  left.append(fn,sub);
+  const right=document.createElement("div"),pill=document.createElement("span"),value=document.createElement("div");
+  pill.className="pill"+(x.lot?"":" bad");pill.textContent=x.lot?"Lot number detected":"Lot number not found";
+  value.className="lot";value.style.background="#f7f9fc";value.style.overflowWrap="anywhere";
+  value.textContent=x.lot||"No lot number detected";
+  right.append(pill,value);card.append(left,right);$("results").append(card);
+ });
+ $("saveAll").disabled=!items.some(x=>x.bytes&&x.lot);
+}
 async function save(x){const name=x.lot+".pdf";if(folder){const h=await folder.getFileHandle(name,{create:true}),w=await h.createWritable();await w.write(x.bytes);await w.close()}else{const url=URL.createObjectURL(new Blob([x.bytes],{type:"application/pdf"})),a=document.createElement("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}}
 $("saveAll").onclick=async()=>{const ready=items.filter(x=>x.bytes&&x.lot);let n=0;$("saveAll").disabled=true;for(const x of ready){try{await save(x);n++}catch(e){$("status").textContent=`Saved ${n}; failed on ${x.lot}.pdf: ${e.message}`;break}}if(n===ready.length)$("status").textContent=`Saved ${n} renamed PDF(s)${folder?" in your selected folder":" to your browser downloads"}.`;$("saveAll").disabled=false};
 $("clear").onclick=()=>{files=[];items=[];$("results").innerHTML="<p>Uploaded PDFs will appear here.</p>";$("status").textContent="No PDFs selected.";$("saveAll").disabled=true};
