@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lot Number PDF Organizer</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:30px 16px;background:#f4f6fa;color:#172033;font:15px system-ui,-apple-system,Segoe UI,sans-serif}.wrap{max-width:880px;margin:auto}h1{font-size:32px;margin:0 0 7px}p{color:#657187;line-height:1.5}.panel{background:white;border:1px solid #e1e6ef;border-radius:16px;padding:22px;margin:16px 0;box-shadow:0 4px 18px #17203308}.drop{border:2px dashed #aab6c8;border-radius:14px;padding:34px 15px;text-align:center;background:#fafcff;cursor:pointer}.drop.over{border-color:#315bd6;background:#f0f4ff}.drop strong{font-size:18px}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px}button{border:0;border-radius:10px;padding:11px 16px;background:#2455d6;color:white;font-weight:650;cursor:pointer}button.secondary{background:#edf1f7;color:#26344a}button:disabled{opacity:.45;cursor:not-allowed}#fileInput{display:none}.small{font-size:12px;color:#738096}.status{margin-top:13px;color:#34445b;font-size:14px}.results{display:grid;gap:10px;margin-top:14px}.item{display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,260px);gap:14px;align-items:center;border:1px solid #e3e8f0;border-radius:11px;padding:13px}.filename{font-weight:650;overflow-wrap:anywhere}.sub{font-size:12px;color:#718096;margin-top:4px}.lot{width:100%;padding:10px;border:1px solid #cbd3df;border-radius:8px;font:inherit}.pill{display:inline-block;border-radius:20px;padding:4px 9px;font-size:11px;background:#e8f6ed;color:#17643a;margin-bottom:6px}.pill.bad{background:#fff0e7;color:#9a4b10}.footer{font-size:12px;color:#7b8798}@media(max-width:600px){body{padding:18px 12px}.panel{padding:15px}.item{grid-template-columns:1fr}}
+</style></head>
+<body><main class="wrap">
+<h1>Lot Number PDF Organizer</h1>
+<p>Upload PDFs. The website automatically looks for the lot number, shows you the result, and saves each PDF using that lot number as its filename.</p>
+<section class="panel">
+<div id="drop" class="drop" tabindex="0"><strong>Drag and drop PDF files here</strong><p>or choose files from your device</p><button id="browse" type="button">Choose PDF files</button></div>
+<input id="fileInput" type="file" accept="application/pdf,.pdf" multiple>
+<div class="row"><button id="chooseFolder" class="secondary" type="button">Choose save folder</button><span id="folderLabel" class="small">Browser default download folder</span></div>
+<div class="status" id="status" aria-live="polite">No PDFs selected.</div>
+</section>
+<section class="panel"><h2 style="font-size:20px;margin:0">Detected lot numbers</h2><p>Check the detected lot number below. You can correct it if the PDF contains more than one lot reference.</p>
+<div id="results" class="results"><p>Uploaded PDFs will appear here.</p></div>
+<div class="row"><button id="saveAll" disabled type="button">Save renamed PDFs</button><button id="clear" class="secondary" type="button">Clear</button></div>
+</section>
+<p class="footer">PDFs are read locally in your browser; they are not uploaded. Scanned/image-only PDFs require OCR and may not be readable by this version. Folder selection is supported in Chrome and Edge desktop; other browsers use normal downloads.</p>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+const $=id=>document.getElementById(id);let files=[],items=[],folder=null;
+const drop=$("drop"),input=$("fileInput");
+function add(list){const a=[...list].filter(f=>f.type==="application/pdf"||f.name.toLowerCase().endsWith(".pdf"));files.push(...a);$("status").textContent=`${files.length} PDF(s) selected. Click a file's lot number if you need to correct it.`;$("saveAll").disabled=true;processFiles()}
+$("browse").onclick=e=>{e.stopPropagation();input.click()};drop.onclick=()=>input.click();drop.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();input.click()}};input.onchange=()=>{add(input.files);input.value=""};
+["dragenter","dragover"].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.add("over")}));["dragleave","drop"].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.remove("over")}));drop.addEventListener("drop",e=>add(e.dataTransfer.files));
+$("chooseFolder").onclick=async()=>{if(!window.showDirectoryPicker){$("status").textContent="Folder selection is not supported here. Files will download to your browser's default folder.";return}try{folder=await window.showDirectoryPicker({mode:"readwrite"});$("folderLabel").textContent="A save folder is selected."}catch(e){if(e.name!=="AbortError")$("status").textContent="Folder access failed: "+e.message}};
+function clean(s){return (s||"").trim().replace(/[<>:"/\\|?*\x00-\x1F]/g,"_").replace(/[. ]+$/,"").slice(0,120)}
+function detectLot(text){
+ const t=text.replace(/\s+/g," ").replace(/[‐‑‒–—]/g,"-");
+ // Prefer explicit lot labels, including labels split by PDF text extraction.
+ const patterns=[
+  /\bLOT\s*(?:NUMBER|NO\.?|NUM\.?|#)\s*[:#=\-]?\s*([A-Z0-9][A-Z0-9._/-]{1,})/ig,
+  /\bLOT\s*[:#=\-]\s*([A-Z0-9][A-Z0-9._/-]{1,})/ig,
+  /\bLOT\s+([A-Z0-9][A-Z0-9._/-]{2,})/ig
+ ];
+ for(const re of patterns){const m=re.exec(t);if(m){let v=m[1].replace(/[.,;:)]+$/,"");if(!/^(NO|NUMBER|DATE|SIZE|CODE)$/i.test(v))return v}}
+ return "";
+}
+async function readPdf(file){const bytes=await file.arrayBuffer(),pdf=await pdfjsLib.getDocument({data:new Uint8Array(bytes)}).promise;let text="";for(let p=1;p<=pdf.numPages;p++){const page=await pdf.getPage(p),c=await page.getTextContent();text+=" "+c.items.map(x=>x.str).join(" ")}return {bytes,text}}
+async function processFiles(){items=[];$("results").innerHTML="";$("saveAll").disabled=true;for(let i=0;i<files.length;i++){const f=files[i];$("status").textContent=`Scanning ${i+1} of ${files.length}: ${f.name}`;try{const {bytes,text}=await readPdf(f),lot=clean(detectLot(text));items.push({file:f,bytes,lot,problem:lot?"":"No clearly labelled lot number found"});}catch(e){items.push({file:f,bytes:null,lot:"",problem:"Could not read PDF: "+e.message})}}render();const found=items.filter(x=>x.lot).length;$("status").textContent=`Scan complete: found a lot number in ${found} of ${items.length} PDF(s).`;}
+function render(){$("results").innerHTML="";items.forEach((x,i)=>{const card=document.createElement("div");card.className="item";const left=document.createElement("div"),fn=document.createElement("div");fn.className="filename";fn.textContent=x.file.name;const sub=document.createElement("div");sub.className="sub";sub.textContent=x.problem||"Detected automatically — filename will be "+x.lot+".pdf";left.append(fn,sub);const right=document.createElement("div"),pill=document.createElement("span");pill.className="pill"+(x.lot?"":" bad");pill.textContent=x.lot?"Lot number detected":"Review needed";const edit=document.createElement("input");edit.className="lot";edit.value=x.lot;edit.placeholder="Enter lot number";edit.setAttribute("aria-label","Lot number for "+x.file.name);edit.disabled=!x.bytes;edit.oninput=()=>{x.lot=clean(edit.value);pill.textContent=x.lot?"Lot number detected":"Review needed";pill.className="pill"+(x.lot?"":" bad");sub.textContent=x.lot?"Filename will be "+x.lot+".pdf":x.problem||"Enter a lot number to save";$("saveAll").disabled=!items.some(z=>z.bytes&&z.lot)};right.append(pill,edit);card.append(left,right);$("results").append(card)});$("saveAll").disabled=!items.some(x=>x.bytes&&x.lot)}
+async function save(x){const name=x.lot+".pdf";if(folder){const h=await folder.getFileHandle(name,{create:true}),w=await h.createWritable();await w.write(x.bytes);await w.close()}else{const url=URL.createObjectURL(new Blob([x.bytes],{type:"application/pdf"})),a=document.createElement("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}}
+$("saveAll").onclick=async()=>{const ready=items.filter(x=>x.bytes&&x.lot);let n=0;$("saveAll").disabled=true;for(const x of ready){try{await save(x);n++}catch(e){$("status").textContent=`Saved ${n}; failed on ${x.lot}.pdf: ${e.message}`;break}}if(n===ready.length)$("status").textContent=`Saved ${n} renamed PDF(s)${folder?" in your selected folder":" to your browser downloads"}.`;$("saveAll").disabled=false};
+$("clear").onclick=()=>{files=[];items=[];$("results").innerHTML="<p>Uploaded PDFs will appear here.</p>";$("status").textContent="No PDFs selected.";$("saveAll").disabled=true};
+</script></body></html>
